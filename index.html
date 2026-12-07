@@ -67,6 +67,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid 
 .note{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:15px}
 .note.bad{color:var(--bad)}
 .known{background:var(--pickbg);border-radius:12px;padding:12px 14px}
+.ask{background:var(--warnbg);border:1px solid var(--warn);border-radius:12px;padding:12px 14px;margin-top:10px}
 .auto{background:var(--bg);border-radius:12px;padding:12px 14px;margin-top:8px}
 .auto dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0}
 .auto dt{color:var(--mute)}.auto dd{margin:0;font-weight:600}
@@ -110,7 +111,7 @@ const FORMAS=['Novela','Cuentos','Poesía','Teatro','Novela gráfica / cómic / 
 const NOFIC=new Set(['Ensayo','Memoria / biografía','Crónica / periodismo','Otro de no ficción']);
 const GEN_AUT=['Mujer','Hombre','No binario','Varios autores de distinto género'];
 const IDIOMAS=['Español','Inglés','Francés','Portugués','Otro'];
-const LANG={'Español':['es','spa'],'Inglés':['en','eng'],'Francés':['fr','fre'],'Portugués':['pt','por']};
+const LANG_OF={spa:'Español',es:'Español',eng:'Inglés',en:'Inglés',fre:'Francés',fr:'Francés',por:'Portugués',pt:'Portugués'};
 const fixQuotes=s=>String(s||'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
 const PAISES=['Alemania','Argentina','Australia','Austria','Bélgica','Brasil','Canadá','Chile','China','Colombia','Corea del Sur','Costa Rica','Cuba','Ecuador','Egipto','El Salvador','España','Estados Unidos','Francia','Grecia','Guatemala','Honduras','India','Irlanda','Italia','Japón','México','Nicaragua','Nigeria','Noruega','Palestina','Panamá','Perú','Polonia','Portugal','Puerto Rico','Reino Unido','Rusia','Sudáfrica','Suecia','Suiza','Ucrania','Uruguay','Venezuela'];
 
@@ -152,21 +153,24 @@ const blankB=()=>({title:'',workTitle:'',author:'',pages:'',refPages:null,year:'
 function reset(){
   B=blankB();
   A={gender:'',nat:'',natOpts:[],wdId:'',wdGender:'',src:'',known:false,langs:[]};
-  R={mes:MESES[new Date().getMonth()],formato:'',idioma:DB.idioma||'Español',trad:'',fuente:'',antes:'',cal:0,poc:''};
+  R={mes:MESES[new Date().getMonth()],formato:'',idioma:'',trad:'',fuente:'',antes:'',cal:0,poc:''};
   step=1;results=[];searchQ='';wd={state:'idle',cands:[]};work={state:'idle'};saveErr='';
 }
 reset();
 
 /* ---------- book search ---------- */
 let timer,seq=0;
-// Title in the language the person read: the edition's title only if that edition is in
-// that language and is not a clipped copy of the work's title (e.g. "etranger").
-function pickTitle(d,lg){
+// Title in the wording the person searched with: Open Library returns the original title and
+// the edition that best matches the query; keep whichever shares more words with the query
+// (author's name left out), penalising extra words. Ties keep the original title.
+const words=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
+function pickTitle(d,q,author){
   const work=fixQuotes(d.title);const ed=d.editions?.docs?.[0];
-  if(!lg||!ed||!ed.title||!(ed.language||[]).includes(lg[1]))return work;
-  const et=fixQuotes(ed.title),ne=norm(et),nw=norm(work);
-  if(ne.length<nw.length&&nw.includes(ne))return work;
-  return et;
+  if(!ed||!ed.title)return {title:work,lang:''};
+  const aw=new Set(words(author));const Q=new Set(words(q).filter(x=>!aw.has(x)));
+  const score=t=>{const T=words(t).filter(x=>!aw.has(x));const hit=T.filter(x=>Q.has(x)).length;return hit-0.6*(T.length-hit)};
+  const et=fixQuotes(ed.title);
+  return score(et)>score(work)?{title:et,lang:LANG_OF[(ed.language||[])[0]]||''}:{title:work,lang:''};
 }
 async function search(q){
   const my=++seq;searching=true;renderResults();
@@ -175,18 +179,17 @@ async function search(q){
   for(const l of grupo){const k=norm(l.title)+norm(l.author);if(seen.has(k))continue;seen.add(k);if(out.length<3)out.push({...l,src:'grupo'})}
   results=out.slice();renderResults();
   try{
-    const lg=LANG[R.idioma];
-    const j=await (await tfetch('https://openlibrary.org/search.json?limit=8'+(lg?'&lang='+lg[0]:'')+'&fields=key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,editions,editions.key,editions.title,editions.language&q='+encodeURIComponent(q))).json();
+    const j=await (await tfetch('https://openlibrary.org/search.json?limit=8&fields=key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,editions,editions.key,editions.title,editions.language&q='+encodeURIComponent(q))).json();
     for(const d of j.docs||[]){const a=(d.author_name||[])[0]||'';if(!a||/not identified/i.test(a))continue;
-      const title=pickTitle(d,lg);const k=norm(title)+norm(a);if(seen.has(k))continue;seen.add(k);
-      out.push({title,workTitle:fixQuotes(d.title),author:a,year:d.first_publish_year||'',pages:d.number_of_pages_median||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-S.jpg`:'',subjects:(d.subject||[]).slice(0,40),src:'Open Library'})}
+      const {title,lang}=pickTitle(d,q,a);const k=norm(title)+norm(a);if(seen.has(k))continue;seen.add(k);
+      out.push({title,lang,workTitle:fixQuotes(d.title),author:a,year:d.first_publish_year||'',pages:d.number_of_pages_median||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-S.jpg`:'',subjects:(d.subject||[]).slice(0,40),src:'Open Library'})}
   }catch(e){}
   if(my!==seq)return;
   results=out.slice();renderResults();
   if(out.length<4){try{
-    const r=await tfetch('https://www.googleapis.com/books/v1/volumes?maxResults=6'+(LANG[R.idioma]?'&langRestrict='+LANG[R.idioma][0]:'')+'&q='+encodeURIComponent(q));
+    const r=await tfetch('https://www.googleapis.com/books/v1/volumes?maxResults=6&q='+encodeURIComponent(q));
     if(r.ok){const j=await r.json();for(const it of j.items||[]){const v=it.volumeInfo;const a=(v.authors||[])[0]||'';const k=norm(v.title)+norm(a);if(seen.has(k))continue;seen.add(k);
-      out.push({title:v.title+(v.subtitle?': '+v.subtitle:''),author:a,year:(v.publishedDate||'').slice(0,4),pages:v.pageCount||'',cover:v.imageLinks?.smallThumbnail?.replace('http:','https:')||'',subjects:v.categories||[],src:'Google Books'})}}
+      out.push({title:fixQuotes(v.title+(v.subtitle?': '+v.subtitle:'')),lang:LANG_OF[v.language]||'',author:a,year:(v.publishedDate||'').slice(0,4),pages:v.pageCount||'',cover:v.imageLinks?.smallThumbnail?.replace('http:','https:')||'',subjects:v.categories||[],src:'Google Books'})}}
   }catch(e){}}
   if(my!==seq)return;
   results=out;searching=false;renderResults();
@@ -226,13 +229,13 @@ async function lookupWork(){
   const tries=[];for(const t of new Set([B.title,B.workTitle].filter(Boolean)))for(const lang of ['es','en'])tries.push([t,lang]);
   try{
     for(const [title,lang] of tries){
-      const j=await sparql(`SELECT ?w ?aLabel ?gL ?fL ?lL WHERE{SERVICE wikibase:mwapi{bd:serviceParam wikibase:endpoint "www.wikidata.org";wikibase:api "EntitySearch";mwapi:search "${sq(title)}";mwapi:language "${lang}".?w wikibase:apiOutputItem mwapi:item.}
+      const j=await sparql(`SELECT ?w ?a ?aLabel ?gL ?fL ?lL WHERE{SERVICE wikibase:mwapi{bd:serviceParam wikibase:endpoint "www.wikidata.org";wikibase:api "EntitySearch";mwapi:search "${sq(title)}";mwapi:language "${lang}".?w wikibase:apiOutputItem mwapi:item.}
         ?w wdt:P50 ?a. ?a rdfs:label ?aLabel FILTER(lang(?aLabel) IN ("es","en"))
         OPTIONAL{?w wdt:P136 ?g. ?g rdfs:label ?gL FILTER(lang(?gL)="es")}
         OPTIONAL{?w wdt:P7937 ?f. ?f rdfs:label ?fL FILTER(lang(?fL)="es")}
         OPTIONAL{?w wdt:P407 ?l. ?l rdfs:label ?lL FILTER(lang(?lL)="es")}} LIMIT 300`);
       const by={};
-      for(const b of j.results.bindings){if(!norm(b.aLabel.value).includes(last))continue;const w=by[b.w.value]||(by[b.w.value]={g:new Set(),l:new Set()});
+      for(const b of j.results.bindings){if(!norm(b.aLabel.value).includes(last))continue;const w=by[b.w.value]||(by[b.w.value]={g:new Set(),l:new Set(),a:b.a.value.split('/').pop()});
         if(b.gL)w.g.add(b.gL.value);if(b.fL)w.g.add(b.fL.value);if(b.lL)w.l.add(b.lL.value)}
       const ws=Object.values(by).sort((x,y)=>(y.g.size+y.l.size)-(x.g.size+x.l.size));
       if(ws.length){best=ws[0];break}
@@ -245,27 +248,35 @@ async function lookupWork(){
   B.formaAuto=inferForma(labels)||inferForma(B.subjects||[]);
   B.ficAuto=inferFic(labels,B.subjects)||(B.formaAuto?(NOFIC.has(B.formaAuto)?'No ficción':'Ficción'):'');
   if(!B.forma)B.forma=B.formaAuto;if(!B.fic)B.fic=B.ficAuto;
+  // The author comes from the book's own Wikidata entry; only if the book is not there,
+  // fall back to the name, and only when exactly one writer has that name.
+  if(!A.known){try{
+    if(best&&best.a)await authorFrom(`VALUES ?p{wd:${best.a}}`,'wikidata',book);
+    else await authorByName(author,book);
+  }catch(e){}}
+  if(B!==book)return;
   work={state:'done'};if(step===3)render();
 }
 
 /* ---------- Wikidata: the author ---------- */
-async function lookupAuthor(name){
-  const key=norm(name);
-  if(DB.autores[key]){const k=DB.autores[key];Object.assign(A,{gender:k.gender,nat:k.nat,src:k.src||'grupo',known:true,langs:k.langs||[]});wd={state:'known',cands:[]};render();return}
-  wd={state:'loading',cands:[]};render();
-  try{
-    const s=await (await tfetch('https://www.wikidata.org/w/api.php?action=wbsearchentities&language=es&uselang=es&type=item&limit=6&format=json&origin=*&search='+encodeURIComponent(name))).json();
-    const ids=(s.search||[]).map(x=>x.id);
-    const desc=Object.fromEntries((s.search||[]).map(x=>[x.id,x.description||'']));
-    if(!ids.length){wd={state:'none',cands:[]};render();return}
-    const j=await sparql(`SELECT ?p ?pLabel ?gLabel ?cLabel ?wlLabel ?slLabel WHERE{VALUES ?p{${ids.map(i=>'wd:'+i).join(' ')}} ?p wdt:P31 wd:Q5. OPTIONAL{?p wdt:P21 ?g} OPTIONAL{?p wdt:P27 ?c} OPTIONAL{?p wdt:P6886 ?wl} OPTIONAL{?p wdt:P1412 ?sl} SERVICE wikibase:label{bd:serviceParam wikibase:language "es,en".}}`);
-    const by={};
-    for(const b of j.results.bindings){const id=b.p.value.split('/').pop();const c=by[id]||(by[id]={id,name:b.pLabel.value,desc:desc[id],gender:'',nats:[],wl:new Set(),sl:new Set()});
-      if(b.gLabel)c.gender=b.gLabel.value;if(b.cLabel&&!c.nats.includes(b.cLabel.value))c.nats.push(b.cLabel.value);if(b.wlLabel)c.wl.add(b.wlLabel.value);if(b.slLabel)c.sl.add(b.slLabel.value)}
-    const cands=ids.map(i=>by[i]).filter(Boolean).slice(0,4).map(c=>({...c,langs:c.wl.size?[...c.wl]:[...c.sl]}));
-    wd={state:cands.length?'ok':'none',cands};
-  }catch(e){wd={state:'error',cands:[]}}
-  render();
+const PERSON=`OPTIONAL{?p wdt:P21 ?g} OPTIONAL{?p wdt:P27 ?c} OPTIONAL{?p wdt:P6886 ?wl} OPTIONAL{?p wdt:P1412 ?sl} SERVICE wikibase:label{bd:serviceParam wikibase:language "es,en".}`;
+function people(j){
+  const by={};
+  for(const b of j.results.bindings){const id=b.p.value.split('/').pop();const c=by[id]||(by[id]={id,gender:'',nats:[],wl:new Set(),sl:new Set()});
+    if(b.gLabel)c.gender=b.gLabel.value;if(b.cLabel&&!c.nats.includes(b.cLabel.value))c.nats.push(b.cLabel.value);if(b.wlLabel)c.wl.add(b.wlLabel.value);if(b.slLabel)c.sl.add(b.slLabel.value)}
+  return Object.values(by).map(c=>({...c,langs:c.wl.size?[...c.wl]:[...c.sl]}));
+}
+function setAuthor(c,src){A.src=src;A.wdGender=mapGender(c.gender);A.gender=A.wdGender;A.natOpts=c.nats;A.nat=c.nats[0]||'';A.langs=c.langs}
+async function authorFrom(values,src,book){
+  const ps=people(await sparql(`SELECT ?p ?gLabel ?cLabel ?wlLabel ?slLabel WHERE{${values} ${PERSON}}`));
+  if(ps.length===1&&B===book)setAuthor(ps[0],src);
+}
+async function authorByName(name,book){
+  const s=await (await tfetch('https://www.wikidata.org/w/api.php?action=wbsearchentities&language=es&type=item&limit=8&format=json&origin=*&search='+encodeURIComponent(name))).json();
+  const ids=(s.search||[]).map(x=>x.id);if(!ids.length)return;
+  const j=await sparql(`SELECT ?p ?gLabel ?cLabel ?wlLabel ?slLabel WHERE{VALUES ?p{${ids.map(i=>'wd:'+i).join(' ')}} ?p wdt:P31 wd:Q5. FILTER EXISTS{?p wdt:P106/wdt:P279* wd:Q36180} ${PERSON}}`);
+  const ps=people(j);
+  if(ps.length===1&&B===book)setAuthor(ps[0],'wikidata-nombre');
 }
 const mapGender=g=>/femenin|mujer|female/i.test(g)?'Mujer':/masculin|hombre|male/i.test(g)?'Hombre':/no binari|non-binary/i.test(g)?'No binario':'';
 
@@ -283,6 +294,7 @@ function missing(){
   if(!(p>=49))m.push('páginas');if(!R.mes)m.push('mes');if(!R.formato)m.push('formato');if(!R.idioma)m.push('idioma');
   if(needTrad()&&!R.trad)m.push('traducción');if(!R.fuente)m.push('cómo lo conseguiste');if(!R.antes)m.push('si lo tenías antes');
   if(!B.title.trim())m.push('título');if(needForma()&&!B.forma)m.push('tipo de libro');
+  if(work.state==='done'&&!A.gender)m.push('género de la persona autora');
   if(work.state==='loading')m.push('(buscando datos del libro…)');
   return m;
 }
@@ -291,8 +303,9 @@ function flags(){
   if(B.src==='manual')f.push('Libro ingresado a mano');
   if(B.refPages&&Math.abs(p-B.refPages)/B.refPages>0.3)f.push(`Páginas (${p}) muy distintas a la referencia (${B.refPages})`);
   if(p>1500)f.push('Más de 1500 páginas');
-  if(!A.known&&A.src!=='wikidata')f.push('Autor/a nuevo/a, datos a mano');
-  if(A.src==='wikidata'&&A.wdGender&&A.wdGender!==A.gender)f.push('Género del autor distinto a Wikidata');
+  if(!A.known&&A.src==='manual')f.push('Autor/a nuevo/a, datos a mano');
+  if(!A.known&&A.src==='wikidata-nombre')f.push('Autor/a identificado/a solo por el nombre (el libro no está en Wikidata)');
+  if(A.wdGender&&A.wdGender!==A.gender)f.push('Género del autor distinto a Wikidata');
   return f;
 }
 const lineaReto=l=>`"${l.title}", ${l.author}`;
@@ -300,7 +313,7 @@ const lineaReto=l=>`"${l.title}", ${l.author}`;
 /* ---------- render ---------- */
 const chip=(grp,val,cur,cls='')=>`<button type="button" class="chip ${cls}" data-grp="${grp}" data-val="${esc(val)}" aria-pressed="${cur===val}">${esc(val)}</button>`;
 const opts=(arr,cur,ph)=>`<option value="">${ph}</option>`+arr.map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('');
-const stepsBar=()=>`<div class="steps">${['Libro','Autor/a','Tu lectura'].map((s,i)=>`<span class="${i+1===step?'on':i+1<step?'done':''}">${i+1}. ${s}</span>`).join('')}</div>`;
+const stepsBar=()=>`<div class="steps"><span class="${step===1?'on':'done'}">1. Libro</span><span class="${step===3?'on':''}">2. Tu lectura</span></div>`;
 const demoBar=()=>DEMO?'<div class="demo">Modo demostración: lo que registres queda solo en este navegador, no llega a la hoja del grupo.</div>':'';
 
 function render(){
@@ -312,7 +325,7 @@ function render(){
   if(tab==='rev')return renderRev();
   if(!DB.jugador)return renderWho();
   if(step===4)return renderDone();
-  app.innerHTML=`${demoBar()}${loadErr?`<div class="note bad">${esc(loadErr)}</div>`:''}<div class="card">${stepsBar()}${step===1?step1():step===2?step2():step3()}</div>
+  app.innerHTML=`${demoBar()}${loadErr?`<div class="note bad">${esc(loadErr)}</div>`:''}<div class="card">${stepsBar()}${step===1?step1():step3()}</div>
   <p class="muted" style="font-size:14px">Registrando como <b>${esc(DB.jugador)}</b> · <button class="chip sm" id="cambiar">cambiar</button></p>`;
   if(step===1){const i=$('q');if(i){i.value=searchQ;i.focus();i.setSelectionRange(searchQ.length,searchQ.length)}renderResults()}
 }
@@ -328,9 +341,7 @@ function renderWho(){
 
 function step1(){
   return `<h2>¿Qué libro terminaste?</h2>
-  <span class="lbl">Lo leíste en <span class="hint">(para mostrar el título de tu edición)</span></span>
-  <div class="chips">${IDIOMAS.map(v=>chip('idioma',v,R.idioma)).join('')}</div>
-  <label for="q">Título (y autor, si querés afinar)</label>
+  <label for="q">Título, tal como aparece en tu edición <span class="hint">(y autor, si querés afinar)</span></label>
   <input id="q" placeholder="Ej. Cadáver exquisito Bazterrica" autocomplete="off">
   <div id="res"></div>
   ${B.src==='manual'?manualForm():`<p class="muted" style="margin-top:14px">¿No aparece? <button class="chip sm" id="manual">Ingresarlo a mano</button></p>`}`;
@@ -354,25 +365,10 @@ function renderResults(){
     ${r.src==='grupo'?'<span class="tag">Ya lo leyó alguien del grupo</span>':''}</span></button></li>`).join('')}</ul>${searching?'<p class="spin">Buscando más…</p>':''}`;
 }
 
-function step2(){
-  let body='';
-  if(wd.state==='loading')body='<p class="spin">Buscando a la persona autora…</p>';
-  else if(wd.state==='known')body=`<div class="known"><b>${esc(B.author)}</b> ya está en la lista del grupo: ${esc(A.gender)}${A.nat?' · '+esc(A.nat):''}.<br><span class="muted">No hace falta responder nada aquí.</span></div>`;
-  else{
-    if(wd.state==='ok')body=`<p>¿Es alguna de estas personas? <span class="hint">(de Wikidata)</span></p><ul class="results">${wd.cands.map(c=>`<li><button class="res one" data-wd="${c.id}" aria-pressed="${A.wdId===c.id}">
-      <span><b>${esc(c.name)}</b><small>${esc(c.desc||'sin descripción')}</small><small>${esc(c.gender||'género no registrado')} · ${esc(c.nats.join(', ')||'nacionalidad no registrada')}</small></span></button></li>`).join('')}
-      <li><button class="res one" data-wd="none" aria-pressed="${A.wdId==='none'}"><span><b>Ninguna de estas</b><small>Lo completo yo</small></span></button></li></ul>`;
-    else if(wd.state==='none')body='<p class="muted">No encontramos a esta persona en Wikidata. Completá estos dos datos; solo se piden la primera vez que alguien del grupo la lee.</p>';
-    else if(wd.state==='error')body='<p class="muted">No se pudo consultar Wikidata. Completá estos datos.</p>';
-    if(A.wdId||wd.state!=='ok')body+=authorFields();
-  }
-  return `<h2>${esc(B.author)}</h2>${body}
-  <div class="actions"><button class="btn ghost" id="back">Atrás</button><button class="btn" id="a-ok" ${A.gender?'':'disabled'}>Siguiente</button></div>`;
-}
 function authorFields(){
   return `<span class="lbl">Género de la persona autora <span class="hint">(cuenta para el reto de mujeres)</span></span>
   <div class="chips">${GEN_AUT.map(g=>chip('gender',g,A.gender)).join('')}</div>
-  <label for="nat">Nacionalidad ${A.natOpts.length>1?'<span class="hint">(Wikidata registra varias; elegí la que usa el grupo)</span>':''}</label>
+  <label for="nat">Nacionalidad ${A.natOpts.length>1?'<span class="hint">(hay varias registradas; elegí la que usa el grupo)</span>':'<span class="hint">(si la sabés)</span>'}</label>
   ${A.natOpts.length>1?`<div class="chips" style="margin-bottom:8px">${A.natOpts.map(n=>chip('nat',n,A.nat)).join('')}</div>`:''}
   <input id="nat" list="paises" value="${esc(A.nat)}" placeholder="Ej. Costa Rica"><datalist id="paises">${PAISES.map(p=>`<option value="${p}">`).join('')}</datalist>`;
 }
@@ -386,7 +382,9 @@ function step3(){
     <dt>Tipo</dt><dd>${esc(B.forma||'—')}</dd><dt>Ficción</dt><dd>${esc(B.fic||'—')}</dd>
     ${B.generos?`<dt>Géneros</dt><dd>${esc(B.generos)}</dd>`:''}
     <dt>Idioma original</dt><dd>${esc(o||'no encontrado')}</dd>
-    ${tA?`<dt>Traducción</dt><dd>${tA}</dd>`:''}</dl>`;
+    ${tA?`<dt>Traducción</dt><dd>${tA}</dd>`:''}
+    ${A.gender?`<dt>Autor/a</dt><dd>${esc(A.gender)}${A.nat?' · '+esc(A.nat):''}${A.natOpts.length>1?` <span class="hint">(también: ${esc(A.natOpts.filter(n=>n!==A.nat).join(', '))})</span>`:''}${A.src==='wikidata-nombre'?' <span class="hint">(encontrado solo por el nombre, porque el libro no está en Wikidata; si no es esa persona, corregilo abajo)</span>':''}</dd>`:''}</dl>`;
+  const askAuthor=work.state==='done'&&(!A.gender||A.src==='manual')&&!A.known;
   const m=missing();
   return `<h2>${esc(B.title)}</h2><p class="muted" style="margin-top:-6px">${esc(B.author)}</p>
   <label for="tt">Título como aparece en tu edición <span class="hint">(corregilo si hace falta)</span></label>
@@ -402,12 +400,14 @@ function step3(){
   <span class="lbl">¿Lo tenías antes de ${ANIO}?</span><div class="chips">${['Sí','No'].map(v=>chip('antes',v,R.antes)).join('')}</div>
   <span class="lbl">Calificación <span class="hint">(opcional; tocá la misma estrella para quitarla)</span></span><div class="stars">${[1,2,3,4,5].map(n=>`<button type="button" data-star="${n}" class="${n<=R.cal?'on':''}" aria-label="${n} estrellas">★</button>`).join('')}</div>
   ${needForma()?`<label for="forma">¿Qué tipo de libro es? <span class="hint">(no lo encontramos automáticamente)</span></label><select id="forma">${opts(FORMAS,B.forma,'Elegí uno')}</select>`:''}
-  <h3>Datos del libro <span class="hint">· se completan solos</span></h3>
+  <h3>Datos del libro y autor/a <span class="hint">· se completan solos</span></h3>
   <div class="auto">${autoRows}</div>
-  ${work.state==='done'&&!needForma()?`<details id="fix" ${optOpen?'open':''}><summary>Corregir</summary>
-    <label for="forma2">Tipo de libro</label><select id="forma2">${opts(FORMAS,B.forma,'Elegí uno')}</select>
-    <span class="lbl">Ficción o no ficción</span><div class="chips">${['Ficción','No ficción'].map(v=>chip('fic',v,B.fic)).join('')}</div>
+  ${askAuthor?`<div class="ask"><p class="muted" style="margin:0 0 6px">No encontramos datos de <b>${esc(B.author)}</b>. Solo se piden la primera vez que alguien del grupo lee a esta persona.</p>${authorFields()}</div>`:''}
+  ${work.state==='done'&&!(askAuthor&&needForma())?`<details id="fix" ${optOpen?'open':''}><summary>Corregir</summary>
+    ${needForma()?'':`<label for="forma2">Tipo de libro</label><select id="forma2">${opts(FORMAS,B.forma,'Elegí uno')}</select>
+    <span class="lbl">Ficción o no ficción</span><div class="chips">${['Ficción','No ficción'].map(v=>chip('fic',v,B.fic)).join('')}</div>`}
     ${tA?`<span class="lbl">¿Era una traducción?</span><div class="chips">${['Sí','No'].map(v=>chip('trad',v,R.trad||tA)).join('')}</div>`:''}
+    ${askAuthor?'':authorFields()}
   </details>`:''}
   <h3>Diversidad (POC) <span class="hint">· opcional</span></h3>
   <p class="hint" style="margin:0 0 8px">Para tu reto personal, según tu propia definición. Nadie lo revisa.</p>
@@ -456,12 +456,14 @@ function renderRev(){
 function pickBook(r){
   B=Object.assign(blankB(),{title:r.title,workTitle:r.workTitle||'',author:r.author,pages:r.pages?String(r.pages):'',refPages:r.pages?+r.pages:null,year:r.year?String(r.year):'',cover:r.cover||'',src:r.src,subjects:r.subjects||[]});
   if(r.src==='grupo'){B.forma=r.forma||'';B.fic=r.fic||'';B.generos=r.generos||'';B.orig=r.orig||'';B.formaAuto=B.forma;B.ficAuto=B.fic}
-  searchQ='';goAuthor();
+  if(r.lang)R.idioma=r.lang;searchQ='';goNext();
 }
-function goAuthor(){
-  step=2;A={gender:'',nat:'',natOpts:[],wdId:'',wdGender:'',src:'',known:false,langs:[]};
-  if(B.src==='grupo'&&B.forma)work={state:'done'};else lookupWork();
-  lookupAuthor(B.author);
+function goNext(){
+  step=3;optOpen=false;A={gender:'',nat:'',natOpts:[],wdId:'',wdGender:'',src:'',known:false,langs:[]};
+  const k=DB.autores[norm(B.author)];
+  if(k)Object.assign(A,{gender:k.gender,nat:k.nat,src:k.src||'grupo',known:true,langs:k.langs||[]});
+  if(B.src==='grupo'&&B.forma&&A.known)work={state:'done'};else lookupWork();
+  render();
 }
 async function copy(text){
   try{await navigator.clipboard.writeText(text);$('copied').textContent='Copiado. Pegalo en tu hoja de retos.'}
@@ -506,18 +508,13 @@ app.addEventListener('click',async e=>{
   if(t.dataset.copy!==undefined){copy(t.dataset.copy);return}
   if(t.dataset.i!==undefined){pickBook(results[+t.dataset.i]);return}
   if(t.id==='manual'){B.src='manual';render();return}
-  if(t.id==='m-ok'){if(B.title.trim()&&B.author.trim()){B=Object.assign(blankB(),{title:B.title.trim(),author:B.author.trim(),pages:B.pages,year:B.year,src:'manual'});goAuthor()}return}
-  if(t.dataset.wd){const id=t.dataset.wd;A.wdId=id;
-    if(id==='none'){A.src='manual';A.natOpts=[];A.wdGender='';A.langs=[]}
-    else{const c=wd.cands.find(x=>x.id===id);A.src='wikidata';A.wdGender=mapGender(c.gender);A.gender=A.wdGender||A.gender;A.natOpts=c.nats;A.nat=c.nats[0]||'';A.langs=c.langs}
-    render();return}
+  if(t.id==='m-ok'){if(B.title.trim()&&B.author.trim()){B=Object.assign(blankB(),{title:B.title.trim(),author:B.author.trim(),pages:B.pages,year:B.year,src:'manual'});goNext()}return}
   if(t.dataset.grp){const g=t.dataset.grp,v=t.dataset.val;
-    if(g==='gender')A.gender=v;else if(g==='nat')A.nat=v;else if(g==='fic')B.fic=v;
-    else if(g==='trad')R.trad=v;else if(g==='idioma'){R.idioma=v;R.trad='';DB.idioma=v;save();if(step===1&&searchQ.trim().length>=3){results=[];search(searchQ.trim())}}else R[g]=R[g]===v&&g==='poc'?'':v;
+    if(g==='gender'){A.gender=v;if(!A.src)A.src='manual'}else if(g==='nat')A.nat=v;else if(g==='fic')B.fic=v;
+    else if(g==='trad')R.trad=v;else if(g==='idioma'){R.idioma=v;R.trad=''}else R[g]=R[g]===v&&g==='poc'?'':v;
     render();return}
   if(t.dataset.star){const n=+t.dataset.star;R.cal=R.cal===n?0:n;render();return}
-  if(t.id==='back'){step--;if(step===1&&B.src!=='manual')B.src='';render();return}
-  if(t.id==='a-ok'){if(A.gender){step=3;render()}return}
+  if(t.id==='back'){step=1;if(B.src!=='manual')B.src='';render();return}
   if(t.id==='save'){if(!missing().length)doSave();return}
   if(t.id==='otro'){reset();render();return}
   if(t.id==='borrar-demo'){if(t.dataset.sure){DB.lecturas=[];DB.autores={};save();renderRev()}else{t.dataset.sure='1';t.textContent='¿Seguro? Tocá de nuevo'}return}
