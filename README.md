@@ -6,9 +6,9 @@ Propuesta para reemplazar el Google Form de "Datos de libros". La idea es que re
 
 ## Qué cambia para quien registra
 
-1. **Libro:** escribís parte del título y elegís el libro de la lista (Open Library, Google Books y libros que ya registró alguien del grupo). Título, autor, páginas y año se llenan solos. Si no aparece, se ingresa a mano.
+1. **Libro:** elegís el idioma en que lo leíste (se recuerda para la próxima vez), escribís parte del título y elegís el libro de la lista (Open Library, Google Books y libros que ya registró alguien del grupo). Título, autor, páginas y año se llenan solos. El título aparece como en una edición en ese idioma; si no hay una confiable, se usa el título original, y siempre se puede corregir. Si el libro no aparece, se ingresa a mano.
 2. **Autor/a:** se busca en Wikidata y la persona confirma cuál es (hay homónimos). Género y nacionalidad se llenan solos. La primera vez que alguien del grupo lee a un/a autor/a, esos datos quedan guardados y a la siguiente persona ya no se le preguntan.
-3. **Tu lectura:** páginas de tu edición, mes, formato, idioma en que lo leíste, cómo lo conseguiste, si lo tenías antes y calificación (todo obligatorio). POC es opcional y personal; nadie lo revisa.
+3. **Tu lectura:** páginas de tu edición, mes, formato, cómo lo conseguiste y si lo tenías antes (obligatorio). La calificación es opcional. POC es opcional y personal; nadie lo revisa.
    - **Se deducen solos** (con opción de corregir): tipo de libro (novela, cuentos, ensayo…), ficción o no ficción, géneros según Wikidata, idioma original y si fue traducción (comparando el idioma original con el idioma en que lo leíste). Solo si no se encuentran, se hace una pregunta corta.
 4. Al guardar, la página muestra la línea lista para pegar en la hoja de retos, con el formato de la regla 12: `"Título", Autor`.
 
@@ -37,6 +37,5 @@ Pasos para conectarlo: en la hoja, *Extensiones → Apps Script*, pegar `Code.gs
 
 ## Pendiente de decidir
 
-- Si la calificación sigue siendo obligatoria.
 - La regla para autores con varias nacionalidades (Wikidata a veces registra más de una).
 - Si "tipo de libro" (novela, cuentos, ensayo…) más los géneros de Wikidata alcanzan para la infografía, o si se mantiene alguna clasificación propia del grupo.
