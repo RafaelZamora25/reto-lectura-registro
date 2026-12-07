@@ -65,6 +65,23 @@ function doPost(e) {
   return json_({ ok: true });
 }
 
+/**
+ * Run once from the editor (select "configurar" and press Run). It creates the
+ * three tabs with their headers and asks Google for permission to use the sheet.
+ */
+function configurar() {
+  const ss = SpreadsheetApp.getActive();
+  const lect = sheet_('Lecturas', LECTURAS_COLS);
+  sheet_('Autores', AUTORES_COLS);
+  const jug = sheet_('Jugadores', ['Nombre']);
+  [lect, ss.getSheetByName('Autores'), jug].forEach(sh => sh.getRange(1, 1, 1, sh.getLastColumn()).setFontWeight('bold'));
+  const hoja1 = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
+  if (hoja1 && hoja1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(hoja1);
+  const falta = PropertiesService.getScriptProperties().getProperty('CLAVE') ? '' :
+    ' Falta crear la propiedad CLAVE en Configuración del proyecto.';
+  Logger.log('Listo: pestañas Lecturas, Autores y Jugadores.' + falta);
+}
+
 /* ---------- helpers ---------- */
 
 function claveOk_(c) {
@@ -93,7 +110,7 @@ function clean_(v) {
 }
 
 function norm_(s) {
-  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 }
 
 function rows_(name, cols) {
