@@ -10,7 +10,7 @@
 /* Configuración. Si ENDPOINT está vacío, la página funciona en modo demostración
    (todo queda en este navegador). Para conectarla a la hoja, poné aquí la URL
    de la aplicación web de Apps Script (ver apps-script/Code.gs y README.md). */
-window.RETO_CONFIG = { ENDPOINT: '', ANIO: 2027 };
+window.RETO_CONFIG = { ENDPOINT: 'https://script.google.com/macros/s/AKfycbxJ56ZbcgQiWE31pcOcLAJbF5gUM_BJtSY0VO-xeaAKEDAr9hF4_RoGqn7Cb0g7FSy4Gw/exec', ANIO: 2027 };
 </script>
 <style>
 /* VOICE: friendly, quick, like a librarian stamping a card
@@ -314,7 +314,7 @@ const lineaReto=l=>`"${l.title}", ${l.author}`;
 const chip=(grp,val,cur,cls='')=>`<button type="button" class="chip ${cls}" data-grp="${grp}" data-val="${esc(val)}" aria-pressed="${cur===val}">${esc(val)}</button>`;
 const opts=(arr,cur,ph)=>`<option value="">${ph}</option>`+arr.map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('');
 const stepsBar=()=>`<div class="steps"><span class="${step===1?'on':'done'}">1. Libro</span><span class="${step===3?'on':''}">2. Tu lectura</span></div>`;
-const demoBar=()=>DEMO?'<div class="demo">Modo demostración: lo que registres queda solo en este navegador, no llega a la hoja del grupo.</div>':'';
+const demoBar=()=>DEMO?'<div class="demo">Modo demostración: lo que registres queda solo en este navegador, no llega a la hoja del grupo.</div>':'<div class="demo">Versión de prueba: lo que registres llega a una hoja de prueba, no a la del reto. ¡Gracias por probarla!</div>';
 
 function render(){
   for(const t of ['reg','mis','rev'])$('t-'+t).setAttribute('aria-selected',tab===t);

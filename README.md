@@ -2,7 +2,7 @@
 
 Propuesta para reemplazar el Google Form de "Datos de libros". La idea es que registrar un libro tome un minuto y que haya menos errores que revisar.
 
-**Para probarlo:** abrí https://rafaelzamora25.github.io/reto-lectura-registro/ (también funciona en el celular). Está en **modo demostración**: lo que registres queda solo en tu navegador y no llega a ninguna hoja.
+**Para probarlo:** abrí https://rafaelzamora25.github.io/reto-lectura-registro/ (también funciona en el celular). Está en **versión de prueba**: pide la clave del grupo de prueba una vez por dispositivo, y lo que registres llega a una hoja de prueba privada (no a la del reto). Para volver al modo demostración, que no guarda nada fuera del navegador, basta con dejar `ENDPOINT` vacío al inicio de `index.html`.
 
 ## Qué cambia para quien registra
 
